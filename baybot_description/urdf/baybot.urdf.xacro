@@ -150,7 +150,7 @@
     <mu2>0.0</mu2>
   </gazebo>
 
-  <!-- ===================== Add-ons, each in its own file ===================== -->
-  <!-- (include lines are added here in later steps) -->
+    <!-- ros2_control: lets the diff drive controller spin the wheels -->
+  <xacro:include filename="$(find baybot_description)/urdf/baybot_control.xacro"/>
 
 </robot>

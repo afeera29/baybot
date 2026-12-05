@@ -1,0 +1,55 @@
+# baybot_controllers.yaml - ros2_control controllers for BayBot (pattern from PushBot).
+#
+# The controller_manager runs inside Gazebo (gz_ros2_control plugin, see
+# urdf/baybot_control.xacro) and loads this file. The bringup launch file then
+# starts ("spawns") each controller listed here.
+#
+# Check what is running with:   ros2 control list_controllers
+
+controller_manager:
+  ros__parameters:
+    update_rate: 100  # Hz
+
+    # Publishes /joint_states from the wheel encoders
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    # Turns velocity commands (/cmd_vel) into wheel speeds and calculates odometry (/odom)
+    diff_drive_controller:
+      type: diff_drive_controller/DiffDriveController
+
+
+diff_drive_controller:
+  ros__parameters:
+    left_wheel_names: ["left_wheel_joint"]
+    right_wheel_names: ["right_wheel_joint"]
+
+    # MUST match wheel_separation and wheel_radius in urdf/baybot.urdf.xacro
+    wheel_separation: 0.35
+    wheel_radius: 0.06
+
+    # Odometry and the odom -> base_footprint transform
+    odom_frame_id: odom
+    base_frame_id: base_footprint
+    enable_odom_tf: true
+    publish_rate: 50.0
+    open_loop: false
+    pose_covariance_diagonal: [0.001, 0.001, 1000000.0, 1000000.0, 1000000.0, 0.01]
+    twist_covariance_diagonal: [0.001, 0.001, 1000000.0, 1000000.0, 1000000.0, 0.01]
+
+    # Safety: stop the wheels if no command arrives for this long (seconds)
+    cmd_vel_timeout: 0.5
+
+    # Speed and acceleration limits (PushBot's values to start with)
+    linear.x.has_velocity_limits: true
+    linear.x.max_velocity: 0.5
+    linear.x.min_velocity: -0.5
+    linear.x.has_acceleration_limits: true
+    linear.x.max_acceleration: 1.0
+    linear.x.min_acceleration: -1.0
+    angular.z.has_velocity_limits: true
+    angular.z.max_velocity: 2.0
+    angular.z.min_velocity: -2.0
+    angular.z.has_acceleration_limits: true
+    angular.z.max_acceleration: 3.0
+    angular.z.min_acceleration: -3.0

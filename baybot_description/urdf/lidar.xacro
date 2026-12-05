@@ -1,0 +1,106 @@
+<?xml version="1.0"?>
+<!--
+  lidar.xacro - sensor mast + 2D LiDAR for BayBot.
+
+  Why a mast? The pusher is 0.38 m tall and would block a LiDAR mounted on the
+  chassis. At 0.45 m the scan passes over the pusher and still sees:
+    - arena walls (2 m), pillars (1 m), bay walls (0.5 m), the large sphere (0.6 m).
+  It will NOT see the small sphere (0.2 m) or the cylinder (0.4 m):
+  the camera (camera.xacro) is used for those.
+
+  Uses properties from baybot.urdf.xacro (chassis_x, chassis_top, wheel_radius ...).
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="lidar_radius" value="0.04"/>
+  <xacro:property name="lidar_height" value="0.04"/>
+  <xacro:property name="lidar_mass"   value="0.15"/>
+  <!-- Height of the LiDAR's scan plane above the ground -->
+  <xacro:property name="lidar_z_ground" value="0.45"/>
+
+  <xacro:property name="mast_radius" value="0.015"/>
+  <xacro:property name="mast_mass"   value="0.1"/>
+  <!-- Mast runs from the chassis top up to the bottom of the LiDAR -->
+  <xacro:property name="mast_length" value="${lidar_z_ground - lidar_height / 2.0 - chassis_top}"/>
+
+  <!-- ===================== Mast ===================== -->
+  <link name="mast_link">
+    <visual>
+      <geometry><cylinder radius="${mast_radius}" length="${mast_length}"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="${mast_radius}" length="${mast_length}"/></geometry>
+    </collision>
+    <xacro:inertial_cylinder mass="${mast_mass}" length="${mast_length}" radius="${mast_radius}">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </xacro:inertial_cylinder>
+  </link>
+
+  <joint name="mast_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="mast_link"/>
+    <!-- z is measured from base_link, which is wheel_radius above the ground -->
+    <origin xyz="${chassis_x} 0 ${chassis_top + mast_length / 2.0 - wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ===================== LiDAR ===================== -->
+  <link name="lidar_link">
+    <visual>
+      <geometry><cylinder radius="${lidar_radius}" length="${lidar_height}"/></geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="${lidar_radius}" length="${lidar_height}"/></geometry>
+    </collision>
+    <xacro:inertial_cylinder mass="${lidar_mass}" length="${lidar_height}" radius="${lidar_radius}">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </xacro:inertial_cylinder>
+  </link>
+
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="${chassis_x} 0 ${lidar_z_ground - wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Gazebo LiDAR sensor (settings from PushBot: 360 samples, one per degree, 0.12 to 8 m, 10 Hz).
+       The scan is published on the Gazebo topic /scan and bridged to ROS (config/bridge.yaml) -->
+  <gazebo reference="lidar_link">
+    <sensor name="lidar" type="gpu_lidar">
+      <!-- Without this, Gazebo uses its own scoped frame name and RViz cannot place the scan -->
+      <gz_frame_id>lidar_link</gz_frame_id>
+      <topic>scan</topic>
+      <update_rate>10</update_rate>
+      <always_on>true</always_on>
+      <visualize>true</visualize>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>360</samples>
+            <resolution>1</resolution>
+            <min_angle>${-pi}</min_angle>
+            <max_angle>${pi}</max_angle>
+          </horizontal>
+          <vertical>
+            <samples>1</samples>
+            <resolution>1</resolution>
+            <min_angle>0</min_angle>
+            <max_angle>0</max_angle>
+          </vertical>
+        </scan>
+        <range>
+          <min>0.12</min>
+          <max>8.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+</robot>

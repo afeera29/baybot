@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  pusher.xacro - version 3: tall, low-friction V-shaped plough
+  pusher.xacro - version 3: tall, low-friction V-shaped plough on the front of BayBot.
 
   Top view (x forward):
         tip (tip_x, +half_width)
@@ -11,18 +11,21 @@
             /
         tip (tip_x, -half_width)
 
-  Why: the flat plate (version 1) let the spheres roll off to one side.
-  A round object of radius r sits in the V touching both arms, with its centre
-  r / sin(arm_yaw) ahead of the apex, so the V keeps it in the middle.
+  History (see the git log):
+    v1 flat plate, 0.20 m tall  -> the large sphere rolled off on every contact
+    v2 V shape,    0.20 m tall  -> objects stayed centred, but the cylinder tipped over
+    v3 V shape,    0.38 m tall  -> meets the large sphere at its middle (0.30 m) and the
+                                   cylinder along its side; low friction so objects
+                                   slide into the point of the V
+
+  Why it works for all three objects: a round footprint of radius r sits in the
+  V touching both arms, with its centre r / sin(arm_yaw) ahead of the apex:
+    large sphere (r 0.30) -> 0.355 m ahead, touching each arm 0.19 m along it
+    small sphere and cylinder (r 0.10) -> 0.118 m ahead, 0.06 m along each arm
 
   Uses wheel_radius from baybot.urdf.xacro. Everything stays within x <= 0.25
   and |y| <= 0.25 so the robot still fits the 0.5 m spawn square.
 -->
-  <!-- Low friction: objects slide along the arms into the point of the V -->
-  <gazebo reference="pusher_link">
-    <mu1>0.1</mu1>
-    <mu2>0.1</mu2>
-  </gazebo>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!-- Shape of the V, measured from base_link (the axle) -->
@@ -77,5 +80,11 @@
     <child link="pusher_link"/>
     <origin xyz="${pusher_apex_x} 0 ${pusher_z}" rpy="0 0 0"/>
   </joint>
+
+  <!-- Low friction: objects slide along the arms into the point of the V -->
+  <gazebo reference="pusher_link">
+    <mu1>0.1</mu1>
+    <mu2>0.1</mu2>
+  </gazebo>
 
 </robot>

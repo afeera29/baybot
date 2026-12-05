@@ -1,9 +1,0 @@
-/home/afeera/baybot_ws/src/baybot/build/baybot_bringup/CMakeFiles/uninstall.dir
-/home/afeera/baybot_ws/src/baybot/build/baybot_bringup/CMakeFiles/baybot_bringup_uninstall.dir
-/home/afeera/baybot_ws/src/baybot/build/baybot_bringup/CMakeFiles/test.dir
-/home/afeera/baybot_ws/src/baybot/build/baybot_bringup/CMakeFiles/edit_cache.dir
-/home/afeera/baybot_ws/src/baybot/build/baybot_bringup/CMakeFiles/rebuild_cache.dir
-/home/afeera/baybot_ws/src/baybot/build/baybot_bringup/CMakeFiles/list_install_components.dir
-/home/afeera/baybot_ws/src/baybot/build/baybot_bringup/CMakeFiles/install.dir
-/home/afeera/baybot_ws/src/baybot/build/baybot_bringup/CMakeFiles/install/local.dir
-/home/afeera/baybot_ws/src/baybot/build/baybot_bringup/CMakeFiles/install/strip.dir

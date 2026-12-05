@@ -1,1 +1,0 @@
-/home/afeera/baybot_ws/src/baybot/build/baybot_description/ament_cmake_environment_hooks/local_setup.bash

@@ -1,0 +1,156 @@
+<?xml version="1.0"?>
+<!--
+  baybot.urdf.xacro - main robot description for BayBot (PDE4430 coursework).
+
+  BayBot is a differential-drive robot: two driven wheels near the front of
+  the chassis and one ball caster at the back. Extra parts (controllers,
+  pusher, sensors) live in their own files and are included at the bottom.
+
+  Frames follow REP 103: x forward, y left, z up. Units: metres, kg, radians.
+    base_footprint : on the ground, directly below the middle of the wheel axle
+    base_link      : at wheel-axle height; every other part is placed from here
+
+  Spawn rule: at spawn the robot must fit in a 0.5 m x 0.5 m square centred on
+  base_footprint, so every part must stay within x = +/-0.25 and y = +/-0.25.
+-->
+<robot name="baybot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Mass/inertia helper macros (from the PDE4430 PushBot repository) -->
+  <xacro:include filename="$(find baybot_description)/urdf/inertial_macros.xacro"/>
+
+  <!-- ===================== Parameters ===================== -->
+  <!-- Chassis (the main body) -->
+  <xacro:property name="chassis_length" value="0.30"/>
+  <xacro:property name="chassis_width"  value="0.30"/>
+  <xacro:property name="chassis_height" value="0.10"/>
+  <xacro:property name="chassis_mass"   value="3.0"/>
+  <xacro:property name="ground_clearance" value="0.03"/>
+  <!-- The chassis centre sits 7 cm BEHIND the axle. This leaves room for a
+       pusher in front and keeps the centre of mass behind the wheels, so the
+       robot rests on its caster instead of tipping forward. -->
+  <xacro:property name="chassis_x" value="-0.07"/>
+
+  <!-- Drive wheels -->
+  <xacro:property name="wheel_radius" value="0.06"/>
+  <xacro:property name="wheel_width"  value="0.04"/>
+  <xacro:property name="wheel_mass"   value="0.3"/>
+  <!-- Distance between the two wheel centres.
+       MUST match wheel_separation in config/baybot_controllers.yaml -->
+  <xacro:property name="wheel_separation" value="0.35"/>
+
+  <!-- Rear caster: sized so it touches the ground at the same level as the wheels -->
+  <xacro:property name="caster_radius" value="${wheel_radius - ground_clearance}"/>
+  <xacro:property name="caster_mass"   value="0.1"/>
+  <xacro:property name="caster_x"      value="${chassis_x - chassis_length / 2.0 + caster_radius + 0.02}"/>
+
+  <!-- Derived heights (no need to edit) -->
+  <!-- Chassis centre height, measured from base_link (the axle) -->
+  <xacro:property name="chassis_z"   value="${ground_clearance - wheel_radius + chassis_height / 2.0}"/>
+  <!-- Height of the chassis top above the ground -->
+  <xacro:property name="chassis_top" value="${ground_clearance + chassis_height}"/>
+
+  <!-- ===================== Colours (used by RViz) ===================== -->
+  <material name="blue">  <color rgba="0.15 0.35 0.75 1.0"/></material>
+  <material name="black"> <color rgba="0.1 0.1 0.1 1.0"/></material>
+  <material name="grey">  <color rgba="0.6 0.6 0.6 1.0"/></material>
+  <material name="orange"><color rgba="1.0 0.5 0.0 1.0"/></material>
+  <material name="white"> <color rgba="0.9 0.9 0.9 1.0"/></material>
+
+  <!-- ===================== base_footprint and base_link ===================== -->
+  <link name="base_footprint"/>
+  <link name="base_link"/>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <!-- base_link is one wheel radius above the ground -->
+    <origin xyz="0 0 ${wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ===================== Chassis ===================== -->
+  <link name="chassis_link">
+    <visual>
+      <geometry><box size="${chassis_length} ${chassis_width} ${chassis_height}"/></geometry>
+      <material name="blue"/>
+    </visual>
+    <collision>
+      <geometry><box size="${chassis_length} ${chassis_width} ${chassis_height}"/></geometry>
+    </collision>
+    <xacro:inertial_box mass="${chassis_mass}" x="${chassis_length}" y="${chassis_width}" z="${chassis_height}">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </xacro:inertial_box>
+  </link>
+
+  <joint name="chassis_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="chassis_link"/>
+    <origin xyz="${chassis_x} 0 ${chassis_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ===================== Drive wheels ===================== -->
+  <!-- One macro used twice. side: left/right; reflect: +1 = left (+y), -1 = right (-y) -->
+  <xacro:macro name="wheel" params="side reflect">
+    <link name="${side}_wheel_link">
+      <visual>
+        <!-- A cylinder's axis is z by default; roll it 90 degrees so the axle lies along y -->
+        <origin xyz="0 0 0" rpy="${-pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <material name="black"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${-pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+      </collision>
+      <xacro:inertial_cylinder mass="${wheel_mass}" length="${wheel_width}" radius="${wheel_radius}">
+        <origin xyz="0 0 0" rpy="${-pi/2} 0 0"/>
+      </xacro:inertial_cylinder>
+    </link>
+
+    <joint name="${side}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${side}_wheel_link"/>
+      <origin xyz="0 ${reflect * wheel_separation / 2.0} 0" rpy="0 0 0"/>
+      <!-- Spinning positive about +y rolls the robot forward -->
+      <axis xyz="0 1 0"/>
+    </joint>
+
+    <!-- High friction so the wheels grip while pushing -->
+    <gazebo reference="${side}_wheel_link">
+      <mu1>1.0</mu1>
+      <mu2>1.0</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:wheel side="left"  reflect="1"/>
+  <xacro:wheel side="right" reflect="-1"/>
+
+  <!-- ===================== Rear caster ===================== -->
+  <!-- A frictionless sphere: simpler and more stable in simulation than a swivelling caster -->
+  <link name="caster_link">
+    <visual>
+      <geometry><sphere radius="${caster_radius}"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision>
+      <geometry><sphere radius="${caster_radius}"/></geometry>
+    </collision>
+    <xacro:inertial_sphere mass="${caster_mass}" radius="${caster_radius}">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </xacro:inertial_sphere>
+  </link>
+
+  <joint name="caster_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="caster_link"/>
+    <origin xyz="${caster_x} 0 ${caster_radius - wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+  <gazebo reference="caster_link">
+    <mu1>0.0</mu1>
+    <mu2>0.0</mu2>
+  </gazebo>
+
+  <!-- ===================== Add-ons, each in its own file ===================== -->
+  <!-- (include lines are added here in later steps) -->
+
+</robot>

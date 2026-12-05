@@ -1,0 +1,15 @@
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/ament_index/resource_index/package_run_dependencies/baybot_bringup
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/ament_index/resource_index/parent_prefix_path/baybot_bringup
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/environment/ament_prefix_path.sh
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/environment/ament_prefix_path.dsv
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/environment/path.sh
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/environment/path.dsv
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/local_setup.bash
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/local_setup.sh
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/local_setup.zsh
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/local_setup.dsv
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/package.dsv
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/ament_index/resource_index/packages/baybot_bringup
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/cmake/baybot_bringupConfig.cmake
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/cmake/baybot_bringupConfig-version.cmake
+/home/afeera/baybot_ws/src/baybot/install/baybot_bringup/share/baybot_bringup/package.xml

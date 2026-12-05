@@ -152,5 +152,6 @@
 
     <!-- ros2_control: lets the diff drive controller spin the wheels -->
   <xacro:include filename="$(find baybot_description)/urdf/baybot_control.xacro"/>
-
+    <!-- The pusher on the front -->
+  <xacro:include filename="$(find baybot_description)/urdf/pusher.xacro"/>
 </robot>

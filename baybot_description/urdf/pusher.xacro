@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<!--
+  pusher.xacro - version 1: a flat plate across the front of BayBot.
+
+  The simplest pusher that could move the large sphere: a 0.46 m wide plate,
+  from 1.5 cm above the floor (so it never drags) up to 0.20 m.
+  Uses wheel_radius from baybot.urdf.xacro.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="pusher_x"         value="0.10"/>   <!-- plate centre, ahead of the axle -->
+  <xacro:property name="pusher_width"     value="0.46"/>   <!-- fits inside the 0.5 m spawn square -->
+  <xacro:property name="pusher_thickness" value="0.02"/>
+  <xacro:property name="pusher_bottom"    value="0.015"/>
+  <xacro:property name="pusher_top"       value="0.20"/>
+  <xacro:property name="pusher_mass"      value="0.3"/>
+
+  <xacro:property name="pusher_height" value="${pusher_top - pusher_bottom}"/>
+
+  <link name="pusher_link">
+    <visual>
+      <geometry><box size="${pusher_thickness} ${pusher_width} ${pusher_height}"/></geometry>
+      <material name="white"/>
+    </visual>
+    <collision>
+      <geometry><box size="${pusher_thickness} ${pusher_width} ${pusher_height}"/></geometry>
+    </collision>
+    <xacro:inertial_box mass="${pusher_mass}" x="${pusher_thickness}" y="${pusher_width}" z="${pusher_height}">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </xacro:inertial_box>
+  </link>
+
+  <joint name="pusher_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="pusher_link"/>
+    <!-- z measured from base_link, which is wheel_radius above the ground -->
+    <origin xyz="${pusher_x} 0 ${(pusher_bottom + pusher_top) / 2.0 - wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+</robot>

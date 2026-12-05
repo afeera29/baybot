@@ -1,40 +1,76 @@
 <?xml version="1.0"?>
 <!--
-  pusher.xacro - version 1: a flat plate across the front of BayBot.
+  pusher.xacro - version 2: a V-shaped plough on the front of BayBot.
 
-  The simplest pusher that could move the large sphere: a 0.46 m wide plate,
-  from 1.5 cm above the floor (so it never drags) up to 0.20 m.
-  Uses wheel_radius from baybot.urdf.xacro.
+  Top view (x forward):
+        tip (tip_x, +half_width)
+            \
+             \  left arm
+     apex  >    objects are pushed into the point of the V, which centres them
+             /  right arm
+            /
+        tip (tip_x, -half_width)
+
+  Why: the flat plate (version 1) let the spheres roll off to one side.
+  A round object of radius r sits in the V touching both arms, with its centre
+  r / sin(arm_yaw) ahead of the apex, so the V keeps it in the middle.
+
+  Uses wheel_radius from baybot.urdf.xacro. Everything stays within x <= 0.25
+  and |y| <= 0.25 so the robot still fits the 0.5 m spawn square.
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <xacro:property name="pusher_x"         value="0.10"/>   <!-- plate centre, ahead of the axle -->
-  <xacro:property name="pusher_width"     value="0.46"/>   <!-- fits inside the 0.5 m spawn square -->
+  <!-- Shape of the V, measured from base_link (the axle) -->
+  <xacro:property name="pusher_apex_x"     value="0.09"/>
+  <xacro:property name="pusher_tip_x"      value="0.235"/>
+  <xacro:property name="pusher_half_width" value="0.23"/>
+
+  <!-- Plate size -->
   <xacro:property name="pusher_thickness" value="0.02"/>
-  <xacro:property name="pusher_bottom"    value="0.015"/>
+  <xacro:property name="pusher_bottom"    value="0.015"/>  <!-- gap above the floor, so it never drags -->
   <xacro:property name="pusher_top"       value="0.20"/>
-  <xacro:property name="pusher_mass"      value="0.3"/>
+  <xacro:property name="pusher_mass"      value="0.4"/>    <!-- both arms together -->
 
+  <!-- Derived values (no need to edit) -->
   <xacro:property name="pusher_height" value="${pusher_top - pusher_bottom}"/>
+  <xacro:property name="arm_dx" value="${pusher_tip_x - pusher_apex_x}"/>
+  <xacro:property name="arm_dy" value="${pusher_half_width}"/>
+  <!-- Arm length = sqrt(dx^2 + dy^2) -->
+  <xacro:property name="arm_length" value="${(arm_dx**2 + arm_dy**2)**0.5}"/>
+  <!-- Arm angle from the x axis = atan2(dy, dx), typed in as a number.
+       If you change the apex, tip or half width, recompute it with:
+         python3 -c "import math; print(math.atan2(0.23, 0.235 - 0.09))"   -->
+  <xacro:property name="arm_yaw" value="1.0083"/>
+  <!-- Plate centre height, measured from base_link (wheel_radius above the ground) -->
+  <xacro:property name="pusher_z" value="${(pusher_bottom + pusher_top) / 2.0 - wheel_radius}"/>
 
-  <link name="pusher_link">
+  <!-- One arm = a thin box turned to the arm angle. reflect: +1 left, -1 right -->
+  <xacro:macro name="pusher_arm" params="reflect">
     <visual>
-      <geometry><box size="${pusher_thickness} ${pusher_width} ${pusher_height}"/></geometry>
+      <origin xyz="${arm_dx / 2.0} ${reflect * arm_dy / 2.0} 0" rpy="0 0 ${reflect * arm_yaw}"/>
+      <geometry><box size="${arm_length} ${pusher_thickness} ${pusher_height}"/></geometry>
       <material name="white"/>
     </visual>
     <collision>
-      <geometry><box size="${pusher_thickness} ${pusher_width} ${pusher_height}"/></geometry>
+      <origin xyz="${arm_dx / 2.0} ${reflect * arm_dy / 2.0} 0" rpy="0 0 ${reflect * arm_yaw}"/>
+      <geometry><box size="${arm_length} ${pusher_thickness} ${pusher_height}"/></geometry>
     </collision>
-    <xacro:inertial_box mass="${pusher_mass}" x="${pusher_thickness}" y="${pusher_width}" z="${pusher_height}">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+  </xacro:macro>
+
+  <!-- pusher_link's origin is at the apex of the V -->
+  <link name="pusher_link">
+    <xacro:pusher_arm reflect="1"/>
+    <xacro:pusher_arm reflect="-1"/>
+    <!-- Mass treated as one box covering the V: close enough for a fixed part -->
+    <xacro:inertial_box mass="${pusher_mass}" x="${arm_dx}" y="${2 * pusher_half_width}" z="${pusher_height}">
+      <origin xyz="${arm_dx / 2.0} 0 0" rpy="0 0 0"/>
     </xacro:inertial_box>
   </link>
 
   <joint name="pusher_joint" type="fixed">
     <parent link="base_link"/>
     <child link="pusher_link"/>
-    <!-- z measured from base_link, which is wheel_radius above the ground -->
-    <origin xyz="${pusher_x} 0 ${(pusher_bottom + pusher_top) / 2.0 - wheel_radius}" rpy="0 0 0"/>
+    <origin xyz="${pusher_apex_x} 0 ${pusher_z}" rpy="0 0 0"/>
   </joint>
 
 </robot>

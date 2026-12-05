@@ -1,0 +1,12 @@
+# bridge.yaml - ros_gz_bridge settings for BayBot.
+# Each entry copies one Gazebo topic to one ROS 2 topic.
+#
+# List Gazebo topics with:  gz topic -l
+# List ROS topics with:     ros2 topic list
+
+# Simulation time: every node with use_sim_time:=true follows this clock
+- ros_topic_name: "/clock"
+  gz_topic_name: "/clock"
+  ros_type_name: "rosgraph_msgs/msg/Clock"
+  gz_type_name: "gz.msgs.Clock"
+  direction: GZ_TO_ROS

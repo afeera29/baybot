@@ -40,16 +40,19 @@ diff_drive_controller:
     # Safety: stop the wheels if no command arrives for this long (seconds)
     cmd_vel_timeout: 0.5
 
-    # Speed and acceleration limits (PushBot's values to start with)
+
+    # Speed and acceleration limits. Gentle accelerations help when pushing
+    # rolling objects: a sudden stop lets a sphere roll away from the pusher.
+
     linear.x.has_velocity_limits: true
     linear.x.max_velocity: 0.5
     linear.x.min_velocity: -0.5
     linear.x.has_acceleration_limits: true
-    linear.x.max_acceleration: 1.0
-    linear.x.min_acceleration: -1.0
+    linear.x.max_acceleration: 0.8
+    linear.x.min_acceleration: -0.8
     angular.z.has_velocity_limits: true
-    angular.z.max_velocity: 2.0
-    angular.z.min_velocity: -2.0
+    angular.z.max_velocity: 1.5
+    angular.z.min_velocity: -1.5
     angular.z.has_acceleration_limits: true
     angular.z.max_acceleration: 3.0
     angular.z.min_acceleration: -3.0

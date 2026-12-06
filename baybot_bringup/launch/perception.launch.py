@@ -1,4 +1,4 @@
-"""perception.launch.py - start BayBot's sensing nodes.
+"""perception.launch.py - start BayBot's sensing and assistance nodes.
 
 Run it in a second terminal while sim.launch.py is running:
 
@@ -35,4 +35,6 @@ def generate_launch_description():
         detector('large_sphere', 'blue'),
         detector('small_sphere', 'red'),
         detector('cylinder', 'green'),
+        Node(package='baybot_tools', executable='align_assist', output='screen'),
     ])
+        

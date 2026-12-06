@@ -156,4 +156,6 @@
   <xacro:include filename="$(find baybot_description)/urdf/pusher.xacro"/>
     <!-- Sensor mast + 2D LiDAR -->
   <xacro:include filename="$(find baybot_description)/urdf/lidar.xacro"/>
+    <!-- Forward camera on a pole above the LiDAR -->
+  <xacro:include filename="$(find baybot_description)/urdf/camera.xacro"/>
 </robot>

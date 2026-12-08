@@ -4,21 +4,26 @@
 # x east, y north). The mission converts them to the SLAM map frame itself.
 #
 # What is fixed knowledge and what is measured:
-#   - viewpoint and legs are planned routes around the known pillars and bay
+#   - viewpoints and legs are planned routes around the known pillars and bay
 #     walls (they never change between runs)
 #   - where each OBJECT actually is, is measured by the camera at run time
 #
 # For each object:
 #   detector       colour_detector node name (topics /<detector>/target)
-#   radius         object radius (m): sets where it sits in the V-plough
+#   radius         object radius (m): sets where it sits in the V and which
+#                  gripper poses are used (gripper.py)
 #   target_height  height of the blob's centre above the floor (m)
 #   viewpoint      [x, y, yaw] where the robot goes to look for the object
-#   legs           straight pushes, each to [x, y]; the last one ends at the
-#                  staging point in front of the bay, where align_assist takes over
+#   close_after    metres to push before closing the gripper, so the fingers
+#                  have room to swing round (large sphere only: a pillar is near)
+#   legs           where the OBJECT is carried, leg by leg, inside the closed
+#                  gripper; the robot turns on the spot between legs
 #   push_extra     align_assist push_extra for this object (how deep into the bay)
 #
-# Every leg route was checked for clearance against the pillars and walls
-# (at least 0.10 m). Order: large sphere first, so it ends at the back of the bay.
+# Every step (deploying, closing, turning with the object, carrying, releasing)
+# was checked against the pillar, wall and bay positions in the world file:
+# the tightest clearance is 0.13 m. Order: large sphere first, so it ends at the
+# back of the bay and the small objects stop in front of it.
 
 order: [large_sphere, small_sphere, cylinder]
 
@@ -28,7 +33,8 @@ objects:
     radius: 0.30
     target_height: 0.30
     viewpoint: [0.3, -1.0, 0.48]
-    legs: [[0.0, -0.30]]
+    close_after: 0.7
+    legs: [[-0.445, -0.30]]
     push_extra: 0.35
 
   small_sphere:
@@ -36,7 +42,8 @@ objects:
     radius: 0.10
     target_height: 0.10
     viewpoint: [-1.0, -2.0, 2.75]
-    legs: [[-2.2, -0.25], [0.0, -0.25]]
+    close_after: 0.0
+    legs: [[-0.2, -1.6], [0.0, -0.45]]
     push_extra: 0.15
 
   cylinder:
@@ -44,16 +51,17 @@ objects:
     radius: 0.10
     target_height: 0.20
     viewpoint: [-1.2, 2.0, 2.78]
-    legs: [[-1.0, 2.5], [-1.0, -0.25], [0.0, -0.25]]
+    close_after: 0.0
+    legs: [[-1.9, 0.5], [0.0, -0.45]]
     push_extra: -0.05
 
 # Motion settings
-approach_gap: 0.45        # m between the plough and the object before capturing it
+approach_gap: 0.45        # m between the plough and the object before grabbing it
 capture_speed: 0.08       # m/s while driving onto the object
 search_turn_speed: 0.35   # rad/s while turning to look for an object
-backoff_distance: 0.5     # m to reverse after each push
-push:
-  speed: 0.12
+backoff_distance: 0.5     # m to reverse (used by back_off)
+push:                     # driving along a leg with the object caged
+  speed: 0.15
   heading_gain: 1.5
   track_gain: 2.0
   max_turn: 0.3

@@ -1,21 +1,19 @@
 """mission.py - fully autonomous delivery of all three objects into the bay.
 
 For each object in the plan (large sphere first) the robot:
-  1. GO TO VIEWPOINT  Nav2 drives to a planned point to look for the object
-  2. SEARCH           turns until the colour detector sees it, then measures
-                      where it is from the camera image (no ground truth)
-  3. for each leg of the planned route:
-       GET BEHIND     Nav2 drives to a point behind the object, facing the leg
-                      target (via a side point if the path would cross the object;
+  1. GO TO VIEWPOINT  Nav2 drives to a planned point (gripper stowed)
+  2. SEARCH           turns until the colour detector sees the object, then
+                      measures where it is from the camera image (no ground truth)
+  3. GET BEHIND       Nav2 drives to a point behind the object, facing the first
+                      leg (via a side point if the path would cross the object;
                       retries once from further back if Nav2 refuses the goal)
-       CAPTURE        drives slowly forward onto the object, steering with the camera
-       PUSH           pushes it in a straight line to the leg target (AMCL pose),
-                      slowing down near the end so the object is not flung onward
-       BACK OFF       reverses a little
-       RELOCATE       turns to where the object should be and measures it again
-                      with the camera (a rolling object rarely stops exactly there)
-  4. FINAL            gets behind it facing the bay, captures it, then hands over
-                      to align_assist (camera-guided push through the opening)
+  4. GRAB             opens the gripper, drives onto the object, closes the gripper:
+                      the object is caged and cannot roll away
+  5. CARRY            for each leg: turns on the spot to face the leg's end, then
+                      drives along the line; the caged object goes with the robot
+  6. RELEASE          turns to face the bay, opens and stows the gripper
+  7. FINAL            align_assist pushes the object through the opening (camera)
+  8. BACK OFF         reverses, ready for the next object
 
 Needs running: the simulation, navigation.launch.py (map + AMCL + Nav2) and
 perception.launch.py (detectors + align_assist). Do NOT run teleop at the same
@@ -25,7 +23,8 @@ time: it publishes zero velocities that would fight the mission.
     ros2 run baybot_tools mission --ros-args -p only:=large_sphere     # one object
 
 The robot's position comes from AMCL (LiDAR on the SLAM map); object positions
-come from the camera. Gazebo ground-truth topics are never used.
+come from the camera. Gazebo ground-truth topics are never used. The gripper
+only cages the object: it still moves only because the robot touches it.
 """
 import math
 import os
@@ -41,13 +40,18 @@ from rcl_interfaces.srv import SetParameters
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, Float64MultiArray
 from std_srvs.srv import SetBool
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from baybot_tools.gripper import TOPIC as GRIPPER_TOPIC
+from baybot_tools.gripper import joint_angles, poses_for
 from baybot_tools.mission_geometry import (behind_pose, hold_distance, map_to_world,
                                            object_from_detection, path_passes_near,
                                            push_command, side_waypoint, world_to_map)
+
+# Centre of the bay opening (world frame): the robot faces this before releasing
+BAY_OPENING = (0.0, 1.6)
 
 # Camera numbers: must match camera.xacro (camera 0.07 m behind base_footprint)
 CAMERA = {'x': -0.07, 'height': 0.90, 'pitch': 0.45, 'hfov': 1.3,
@@ -75,6 +79,7 @@ class MissionIO(Node):
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.cmd_pub = self.create_publisher(TwistStamped, '/cmd_vel', 10)
+        self.gripper_pub = self.create_publisher(Float64MultiArray, GRIPPER_TOPIC, 10)
 
         self.targets = {}  # detector name -> latest Point
         for name in detectors:
@@ -98,6 +103,10 @@ class MissionIO(Node):
             return None
         tr = t.transform
         return (tr.translation.x, tr.translation.y, yaw_from_quaternion(tr.rotation))
+
+    def grip(self, pose):
+        """Send one named gripper pose (see gripper.py)."""
+        self.gripper_pub.publish(Float64MultiArray(data=joint_angles(pose)))
 
     def drive(self, linear, angular):
         """Publish one velocity command."""
@@ -227,23 +236,21 @@ class Mission:
             time.sleep(0.05)
         self.stop()
 
-    def relocate(self, cfg, expected):
-        """Find the object again near where it should be; return its measured position.
+    def grip(self, pose, wait=2.5):
+        """Move the gripper to a named pose and wait for it to get there."""
+        self.stop()
+        self.log.info(f'Gripper -> {pose}')
+        for _ in range(3):
+            self.io.grip(pose)
+            time.sleep(0.05)
+        time.sleep(wait)
 
-        A pushed object keeps rolling a little after the robot stops, so its real
-        position is measured with the camera instead of assumed. If it cannot be
-        seen, the expected position is used.
-        """
-        self.face(expected)
-        time.sleep(0.5)
-        try:
-            found = self.search(cfg, max_turn=2.0 * math.pi)
-        except MissionAborted:
-            self.log.warn(f'{cfg["detector"]} not seen again: assuming it is at the target')
-            return expected
-        moved = math.hypot(found[0] - expected[0], found[1] - expected[1])
-        self.log.info(f'Object is {moved:.2f} m from where the push should have left it')
-        return found
+    def carry(self, target, hold):
+        """Turn on the spot to face target, then drive the caged object to it."""
+        self.face(target)
+        x, y, yaw = self.pose()
+        obj = (x + hold * math.cos(yaw), y + hold * math.sin(yaw))
+        self.push(obj, target, hold)
 
     def capture(self, cfg):
         """Drive forward onto the object, steering to keep it centred while visible."""
@@ -317,31 +324,36 @@ class Mission:
         """Run all steps for one object."""
         cfg = self.plan['objects'][name]
         hold = hold_distance(cfg['radius'])
+        ready, hold_pose = poses_for(cfg['radius'])
+        legs = [tuple(t) for t in cfg['legs']]
         self.log.info(f'===== {name} =====')
+        self.grip('stow', wait=0.5)
+
+        # 1-3: find it and get behind it, facing the first leg
         self.go_to(tuple(cfg['viewpoint']), 'viewpoint')
         obj = self.search(cfg)
-        targets = [tuple(t) for t in cfg['legs']]
-        for target in targets:
-            self.get_behind(obj, target, hold)
-            self.capture(cfg)
-            self.push(obj, target, hold)
-            self.back_off(self.plan['backoff_distance'])
-            obj = self.relocate(cfg, target)
-        # If it rolled away from the staging point, push it back (at most twice)
-        staging = targets[-1]
-        for _ in range(2):
-            off = math.hypot(obj[0] - staging[0], obj[1] - staging[1])
-            if off < 0.2:
-                break
-            self.log.info(f'{off:.2f} m from the staging point: pushing it back')
-            self.get_behind(obj, staging, hold)
-            self.capture(cfg)
-            self.push(obj, staging, hold)
-            self.back_off(self.plan['backoff_distance'])
-            obj = self.relocate(cfg, staging)
-        # Final: behind the object, facing north (straight at the bay)
-        self.get_behind(obj, (obj[0], obj[1] + 1.0), hold)
+        self.get_behind(obj, legs[0], hold)
+
+        # 4: grab. Some objects are pushed a little before the fingers close,
+        # so the fingers have room to swing round (close_after in the plan)
+        self.grip(ready)
         self.capture(cfg)
+        close_after = float(cfg.get('close_after', 0.0))
+        if close_after > 0.0:
+            dx, dy = legs[0][0] - obj[0], legs[0][1] - obj[1]
+            length = math.hypot(dx, dy)
+            step = (obj[0] + dx / length * close_after, obj[1] + dy / length * close_after)
+            self.push(obj, step, hold)
+        self.grip(hold_pose)
+
+        # 5: carry it along the legs
+        for target in legs:
+            self.carry(target, hold)
+
+        # 6-8: face the bay, let go, and push it in with align_assist
+        self.face(BAY_OPENING)
+        self.grip(ready)
+        self.grip('stow')
         self.final_push(cfg)
         self.back_off(0.8)
         self.log.info(f'{name}: done')

@@ -1,0 +1,74 @@
+# mission_general.yaml - plan for the GENERAL mission (any object layout).
+#
+#   ros2 launch baybot_bringup autonomy.launch.py plan:=general
+#   ros2 launch baybot_bringup autonomy.launch.py plan:=general layout:=random seed:=7
+#
+# Nothing here says where the objects are: the robot finds them with its camera
+# from the lookouts, and carry_planner.py plans the grab and the carry route on
+# the SLAM map at run time. The only fixed knowledge is the arena itself: the
+# lookout points (open floor, clear of the pillars) and the bay lanes.
+mode: general
+
+# Large sphere first: it goes to the back of the bay, the small objects in front.
+order: [large_sphere, small_sphere, cylinder]
+
+# Lookout points [x, y] (world frame): visited nearest first, turning a full
+# circle at each, until every object has been seen.
+lookouts:
+  - [0.0, -1.9]
+  - [2.0, -0.4]
+  - [0.3, 0.5]
+  - [-2.0, -0.2]
+  - [-1.2, 2.7]
+  - [2.3, 2.6]
+  - [2.4, -3.0]
+  - [-2.4, -3.0]
+
+# For each object:
+#   detector, radius, target_height   as in mission_fixed.yaml
+#   approach_gap   metres between plough and object before grabbing (planner may change it)
+#   lane_x         the x of the straight line it is pushed along into the bay
+#   release_y      object y where the gripper lets go (in front of the bay)
+#   target_y       object y where the push into the bay ends
+# Bay inside: x -0.5..0.5, y 1.65..2.8. Large at the back in the middle; the
+# small sphere left and the cylinder right, in front of it, not touching it.
+objects:
+  large_sphere:
+    detector: large_sphere
+    radius: 0.30
+    target_height: 0.30
+    approach_gap: 0.45
+    lane_x: 0.0
+    release_y: 0.5
+    target_y: 2.45
+  small_sphere:
+    detector: small_sphere
+    radius: 0.10
+    target_height: 0.10
+    approach_gap: 0.65
+    lane_x: -0.18
+    release_y: 0.6
+    target_y: 1.85
+  cylinder:
+    detector: cylinder
+    radius: 0.10
+    target_height: 0.20
+    approach_gap: 0.65
+    lane_x: 0.18
+    release_y: 0.6
+    target_y: 1.85
+
+# Motion settings (the proven values from the fixed-layout runs)
+approach_gap: 0.45
+capture_speed: 0.08
+close_time: 2.5
+gripper_wait: 2.5
+search_turn_speed: 0.35
+turn_speed: 0.4
+backoff_speed: 0.10
+backoff_distance: 0.5
+push:
+  speed: 0.15
+  heading_gain: 1.5
+  track_gain: 2.0
+  max_turn: 0.3

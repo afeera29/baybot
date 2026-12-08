@@ -4,7 +4,7 @@ Starts, in order:
   1. Gazebo with the professor's assessment_bay world and the three objects
   2. robot_state_publisher (robot description + TF of every link)
   3. the robot, spawned on the start pad facing the bay
-  4. the ros2_control controllers, once the robot exists
+  4. the ros2_control controllers (wheels and gripper), once the robot exists
   5. the ROS <-> Gazebo bridge (clock and sensors)
   6. RViz
 
@@ -87,9 +87,14 @@ def generate_launch_description():
                    '-r /diff_drive_controller/odom:=/odom'],
         output='screen',
     )
+    # Caging gripper: four position-controlled joints (gripper.xacro)
+    gripper_controller = Node(
+        package='controller_manager', executable='spawner',
+        arguments=['gripper_controller'], output='screen',
+    )
     start_controllers = RegisterEventHandler(
         OnProcessExit(target_action=spawn,
-                      on_exit=[joint_state_broadcaster, diff_drive_controller]))
+                      on_exit=[joint_state_broadcaster, diff_drive_controller, gripper_controller]))
 
     # 5. Bridge: copies the topics listed in config/bridge.yaml from Gazebo to ROS
     bridge = Node(

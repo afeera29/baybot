@@ -18,6 +18,10 @@ controller_manager:
     diff_drive_controller:
       type: diff_drive_controller/DiffDriveController
 
+    # Moves the four gripper joints to the angles sent on /gripper_controller/commands
+    gripper_controller:
+      type: position_controllers/JointGroupPositionController
+
 
 diff_drive_controller:
   ros__parameters:
@@ -40,10 +44,8 @@ diff_drive_controller:
     # Safety: stop the wheels if no command arrives for this long (seconds)
     cmd_vel_timeout: 0.5
 
-
     # Speed and acceleration limits. Gentle accelerations help when pushing
     # rolling objects: a sudden stop lets a sphere roll away from the pusher.
-
     linear.x.has_velocity_limits: true
     linear.x.max_velocity: 0.5
     linear.x.min_velocity: -0.5
@@ -56,3 +58,14 @@ diff_drive_controller:
     angular.z.has_acceleration_limits: true
     angular.z.max_acceleration: 3.0
     angular.z.min_acceleration: -3.0
+
+
+# Order of the joint angles in every /gripper_controller/commands message
+# (std_msgs/msg/Float64MultiArray). Named poses are in baybot_tools/gripper.py.
+gripper_controller:
+  ros__parameters:
+    joints:
+      - left_arm_joint
+      - left_finger_joint
+      - right_arm_joint
+      - right_finger_joint

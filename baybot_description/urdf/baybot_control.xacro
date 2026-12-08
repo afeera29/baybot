@@ -3,7 +3,9 @@
   baybot_control.xacro - ros2_control setup for BayBot (pattern from PushBot).
 
   1. <ros2_control> lists the joints ros2_control drives, how each is commanded
-     (velocity, rad/s) and what is read back (position and velocity).
+     and what is read back (position and velocity):
+       wheels        velocity (rad/s)  -> diff_drive_controller
+       gripper       position (rad)    -> gripper_controller
      The hardware plugin is Gazebo's; on a real robot only this plugin changes.
   2. The gz_ros2_control Gazebo plugin runs the controller_manager inside
      Gazebo and loads config/baybot_controllers.yaml.
@@ -32,6 +34,20 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
     </joint>
+    <!-- Caging gripper (gripper.xacro): commanded by position -->
+    <xacro:macro name="gripper_joint" params="name">
+      <joint name="${name}">
+        <command_interface name="position"/>
+        <state_interface name="position">
+          <param name="initial_value">0.0</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+    </xacro:macro>
+    <xacro:gripper_joint name="left_arm_joint"/>
+    <xacro:gripper_joint name="left_finger_joint"/>
+    <xacro:gripper_joint name="right_arm_joint"/>
+    <xacro:gripper_joint name="right_finger_joint"/>
   </ros2_control>
 
   <gazebo>

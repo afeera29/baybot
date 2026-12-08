@@ -150,12 +150,16 @@
     <mu2>0.0</mu2>
   </gazebo>
 
-    <!-- ros2_control: lets the diff drive controller spin the wheels -->
+  <!-- ===================== Add-ons, each in its own file ===================== -->
+  <!-- ros2_control: lets the diff drive controller spin the wheels -->
   <xacro:include filename="$(find baybot_description)/urdf/baybot_control.xacro"/>
-    <!-- The pusher on the front -->
+  <!-- The pusher on the front -->
   <xacro:include filename="$(find baybot_description)/urdf/pusher.xacro"/>
-    <!-- Sensor mast + 2D LiDAR -->
+  <!-- Caging gripper hinged at the tips of the pusher (uses pusher properties) -->
+  <xacro:include filename="$(find baybot_description)/urdf/gripper.xacro"/>
+  <!-- Sensor mast + 2D LiDAR -->
   <xacro:include filename="$(find baybot_description)/urdf/lidar.xacro"/>
-    <!-- Forward camera on a pole above the LiDAR -->
+  <!-- Forward camera on top of the LiDAR -->
   <xacro:include filename="$(find baybot_description)/urdf/camera.xacro"/>
+
 </robot>

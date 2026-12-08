@@ -1,0 +1,161 @@
+<?xml version="1.0"?>
+<!--
+  gripper.xacro - caging gripper: two arms hinged at the tips of the V-plough,
+  each with a finger at its end. Pusher version 4.
+
+  Why: with the V alone a ball rolls away whenever the robot slows down or turns.
+  The gripper CAGES the object: it surrounds it so it cannot escape, but the
+  object still only moves because the robot touches it (no attaching, as the
+  brief requires).
+
+  Top view, left side (the right side is a mirror image):
+
+      stowed (at spawn)            open, large sphere            closed, large sphere
+      arm folded back along        arm swung out 38 deg,         finger swung round in
+      the side, finger folded      finger still folded           front of the sphere
+      along the arm
+
+  Each arm and finger is a frame of two orange rails (not a solid wall), with
+  grey hinge knuckles at the plough tip and at the finger joint, so it is clear
+  where each part is attached. Why it is this long: to surround the 0.6 m sphere
+  the fingers must reach about 0.8 m in front of the wheels, but the robot must
+  spawn inside 0.5 m x 0.5 m, so each arm folds in two (arm + finger).
+
+  Each joint is a revolute joint about z, driven by position (ros2_control
+  JointGroupPositionController, see config/baybot_controllers.yaml).
+  Joint angle 0 = folded back, so the robot spawns stowed and fits the
+  0.5 m x 0.5 m square (x -0.245 .. 0.245, y -0.245 .. 0.245).
+  The joint angles for each pose are in baybot_tools/gripper.py.
+
+  Dimensions were chosen with a geometry check (see README):
+    - open/closed for the large sphere: arms at 0.66 rad, fingers closed at
+      -1.88 rad relative to the arm; front gap 0.16 m, 2 cm clear of the sphere
+    - closed for the small objects: arms turned 0.3 rad inward; front gap 0.17 m,
+      smaller than the 0.20 m small sphere and cylinder
+  Uses wheel_radius and pusher_* properties from the other files.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="arm_length"    value="0.47"/>
+  <xacro:property name="finger_length" value="0.46"/>
+  <xacro:property name="gripper_thickness" value="0.02"/>
+  <xacro:property name="arm_mass"    value="0.10"/>
+  <xacro:property name="finger_mass" value="0.08"/>
+  <!-- Rail heights above the floor (m) -->
+  <xacro:property name="lower_rail_bottom" value="0.03"/>
+  <xacro:property name="lower_rail_top"    value="0.15"/>
+  <xacro:property name="upper_rail_bottom" value="0.24"/>
+  <xacro:property name="upper_rail_top"    value="0.36"/>
+  <xacro:property name="knuckle_radius"    value="0.012"/>
+  <!-- Derived: heights in the joint frame, which sits at pusher_z above base_link
+       (base_link is wheel_radius above the floor) -->
+  <xacro:property name="joint_z_ground" value="${pusher_z + wheel_radius}"/>
+  <xacro:property name="lower_rail_z" value="${(lower_rail_bottom + lower_rail_top) / 2.0 - joint_z_ground}"/>
+  <xacro:property name="upper_rail_z" value="${(upper_rail_bottom + upper_rail_top) / 2.0 - joint_z_ground}"/>
+  <xacro:property name="rail_mid_z"   value="${(lower_rail_bottom + upper_rail_top) / 2.0 - joint_z_ground}"/>
+  <xacro:property name="rail_span"    value="${upper_rail_top - lower_rail_bottom}"/>
+
+  <!-- One rail pair (visual + collision) running `length` along the link's x axis -->
+  <xacro:macro name="gripper_rails" params="length">
+    <visual>
+      <origin xyz="${length / 2.0} 0 ${lower_rail_z}" rpy="0 0 0"/>
+      <geometry><box size="${length} ${gripper_thickness} ${lower_rail_top - lower_rail_bottom}"/></geometry>
+      <material name="orange"/>
+    </visual>
+    <visual>
+      <origin xyz="${length / 2.0} 0 ${upper_rail_z}" rpy="0 0 0"/>
+      <geometry><box size="${length} ${gripper_thickness} ${upper_rail_top - upper_rail_bottom}"/></geometry>
+      <material name="orange"/>
+    </visual>
+    <collision>
+      <origin xyz="${length / 2.0} 0 ${lower_rail_z}" rpy="0 0 0"/>
+      <geometry><box size="${length} ${gripper_thickness} ${lower_rail_top - lower_rail_bottom}"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="${length / 2.0} 0 ${upper_rail_z}" rpy="0 0 0"/>
+      <geometry><box size="${length} ${gripper_thickness} ${upper_rail_top - upper_rail_bottom}"/></geometry>
+    </collision>
+  </xacro:macro>
+
+  <!-- Hinge positions: the tips of the V-plough -->
+  <xacro:property name="hinge_x" value="0.235"/>
+  <xacro:property name="hinge_y" value="0.235"/>
+
+  <!-- side: left/right; reflect: +1 left, -1 right; lower/upper: joint limits (rad) -->
+  <xacro:macro name="gripper_side" params="side reflect arm_lower arm_upper finger_lower finger_upper">
+
+    <!-- Arm: two horizontal rails (a frame, not a solid wall) joined by a hinge
+         knuckle at the plough tip and one at the finger joint.
+           lower rail 0.03-0.15 m above the floor: catches the small sphere
+           upper rail 0.24-0.36 m: meets the large sphere near its middle (0.30 m)
+         Its frame points BACK at angle 0 (folded along the side). -->
+    <link name="${side}_arm_link">
+      <xacro:gripper_rails length="${arm_length}"/>
+      <!-- hinge knuckle at the plough tip: shows where the arm is attached -->
+      <visual>
+        <origin xyz="0 0 ${rail_mid_z}" rpy="0 0 0"/>
+        <geometry><cylinder radius="${knuckle_radius}" length="${rail_span}"/></geometry>
+        <material name="grey"/>
+      </visual>
+      <xacro:inertial_box mass="${arm_mass}" x="${arm_length}" y="${gripper_thickness}" z="${rail_span}">
+        <origin xyz="${arm_length / 2.0} 0 ${rail_mid_z}" rpy="0 0 0"/>
+      </xacro:inertial_box>
+    </link>
+
+    <joint name="${side}_arm_joint" type="revolute">
+      <parent link="base_link"/>
+      <child link="${side}_arm_link"/>
+      <!-- yaw pi: at angle 0 the arm points backwards, folded along the side -->
+      <origin xyz="${hinge_x} ${reflect * hinge_y} ${pusher_z}" rpy="0 0 ${pi}"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${arm_lower}" upper="${arm_upper}" effort="20.0" velocity="3.0"/>
+      <dynamics damping="0.5" friction="0.0"/>
+    </joint>
+
+    <!-- Finger: the same two rails, hinged at the far end of the arm.
+         At angle 0 it folds back along the arm. -->
+    <link name="${side}_finger_link">
+      <xacro:gripper_rails length="${finger_length}"/>
+      <!-- knuckle at the finger joint and a post at the finger tip -->
+      <visual>
+        <origin xyz="0 0 ${rail_mid_z}" rpy="0 0 0"/>
+        <geometry><cylinder radius="${knuckle_radius}" length="${rail_span}"/></geometry>
+        <material name="grey"/>
+      </visual>
+      <visual>
+        <origin xyz="${finger_length - knuckle_radius} 0 ${rail_mid_z}" rpy="0 0 0"/>
+        <geometry><box size="${2 * knuckle_radius} ${gripper_thickness} ${rail_span}"/></geometry>
+        <material name="orange"/>
+      </visual>
+      <xacro:inertial_box mass="${finger_mass}" x="${finger_length}" y="${gripper_thickness}" z="${rail_span}">
+        <origin xyz="${finger_length / 2.0} 0 ${rail_mid_z}" rpy="0 0 0"/>
+      </xacro:inertial_box>
+    </link>
+
+    <joint name="${side}_finger_joint" type="revolute">
+      <parent link="${side}_arm_link"/>
+      <child link="${side}_finger_link"/>
+      <origin xyz="${arm_length} 0 0" rpy="0 0 ${pi}"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="${finger_lower}" upper="${finger_upper}" effort="20.0" velocity="4.0"/>
+      <dynamics damping="0.5" friction="0.0"/>
+    </joint>
+
+    <!-- Low friction like the plough, so objects slide into the V -->
+    <gazebo reference="${side}_arm_link">
+      <mu1>0.1</mu1>
+      <mu2>0.1</mu2>
+    </gazebo>
+    <gazebo reference="${side}_finger_link">
+      <mu1>0.1</mu1>
+      <mu2>0.1</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- Left side turns with negative angles, the right side with positive (mirror image) -->
+  <xacro:gripper_side side="left"  reflect="1"  arm_lower="-3.5"  arm_upper="0.05"
+                      finger_lower="-5.1" finger_upper="0.05"/>
+  <xacro:gripper_side side="right" reflect="-1" arm_lower="-0.05" arm_upper="3.5"
+                      finger_lower="-0.05" finger_upper="5.1"/>
+
+</robot>

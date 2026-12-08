@@ -15,8 +15,7 @@ setup(
     zip_safe=True,
     maintainer='Afeera Firdoose',
     maintainer_email='afeerafirdoose29@gmail.com',
-    description='Teleop, LiDAR monitor, colour detection, assisted alignment and '
-                'autonomous mission for BayBot',
+    description='Teleop, LiDAR monitor, colour detection, gripper, mission and dashboard for BayBot',
     license='MIT',
     tests_require=['pytest'],
     entry_points={
@@ -27,6 +26,7 @@ setup(
             'colour_detector = baybot_tools.colour_detector:main',
             'align_assist = baybot_tools.align_assist:main',
             'mission = baybot_tools.mission:main',
+            'dashboard = baybot_tools.dashboard:main',
         ],
     },
 )

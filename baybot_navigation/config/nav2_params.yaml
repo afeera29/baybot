@@ -148,7 +148,7 @@ controller_server:
     # Local controller: follows the global path, carrot-on-a-stick style
     FollowPath:
       plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
-      desired_linear_vel: 0.25          # TUNE: cruise speed (m/s)
+      desired_linear_vel: 0.35          # TUNE: cruise speed (m/s)
       lookahead_dist: 0.6               # TUNE: how far ahead the carrot is (m)
       min_lookahead_dist: 0.3
       max_lookahead_dist: 0.9

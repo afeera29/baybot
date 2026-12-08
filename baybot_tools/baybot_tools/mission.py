@@ -6,7 +6,9 @@ For each object in the plan (large sphere first) the robot:
                       measures where it is from the camera image (no ground truth)
   3. GET BEHIND       Nav2 drives to a point behind the object, facing the first
                       leg (via a side point if the path would cross the object;
-                      retries once from further back if Nav2 refuses the goal)
+                      retries once from further back if Nav2 refuses the goal),
+                      then AIMS: turns until the object is dead centre in the
+                      camera and measures it again (Nav2 stops up to 0.15 m off)
   4. GRAB             opens the gripper, drives onto the object and closes the
                       gripper WITHOUT stopping (a ball rolls away if the robot slows):
                       the object is caged and cannot roll away
@@ -20,13 +22,20 @@ Needs running: the simulation, navigation.launch.py (map + AMCL + Nav2) and
 perception.launch.py (detectors + align_assist). Do NOT run teleop at the same
 time: it publishes zero velocities that would fight the mission.
 
+    ros2 launch baybot_bringup autonomy.launch.py                      # everything, one command
     ros2 run baybot_tools mission
     ros2 run baybot_tools mission --ros-args -p only:=large_sphere     # one object
+    (only:=all, or leaving it out, delivers every object in the plan's order)
+
+Publishes /mission/status (std_msgs/String, JSON, latched): the current object,
+step, gripper pose, measured object positions and per-object results, for the
+dashboard node. Speeds and waits come from the plan file (mission_fixed.yaml).
 
 The robot's position comes from AMCL (LiDAR on the SLAM map); object positions
 come from the camera. Gazebo ground-truth topics are never used. The gripper
 only cages the object: it still moves only because the robot touches it.
 """
+import json
 import math
 import os
 import threading
@@ -41,7 +50,8 @@ from rcl_interfaces.srv import SetParameters
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from std_msgs.msg import Bool, Float64MultiArray
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_msgs.msg import Bool, Float64MultiArray, String
 from std_srvs.srv import SetBool
 from tf2_ros import Buffer, TransformException, TransformListener
 
@@ -81,6 +91,10 @@ class MissionIO(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.cmd_pub = self.create_publisher(TwistStamped, '/cmd_vel', 10)
         self.gripper_pub = self.create_publisher(Float64MultiArray, GRIPPER_TOPIC, 10)
+        # Progress for the dashboard (JSON text). Latched, so a dashboard that
+        # starts later still gets the latest state.
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.status_pub = self.create_publisher(String, '/mission/status', latched)
 
         self.targets = {}  # detector name -> latest Point
         for name in detectors:
@@ -127,6 +141,17 @@ class Mission:
         self.nav = nav
         self.plan = plan
         self.log = io.get_logger()
+        # What the dashboard shows. Positions are in the WORLD frame.
+        self.state = {'objects': {}, 'current': '', 'step': 'starting', 'gripper': 'stow',
+                      'measured': {}, 'route': [], 'started': time.time(), 'finished': None}
+
+    def report(self, step=None, **changes):
+        """Update the mission state, log the step and publish it on /mission/status."""
+        if step is not None:
+            self.state['step'] = step
+            self.log.info(step)
+        self.state.update(changes)
+        self.io.status_pub.publish(String(data=json.dumps(self.state)))
 
     # ---------- helpers ----------
     def pose(self):
@@ -161,7 +186,7 @@ class Mission:
         goal.pose.position.x, goal.pose.position.y = mx, my
         goal.pose.orientation.z = math.sin(myaw / 2.0)
         goal.pose.orientation.w = math.cos(myaw / 2.0)
-        self.log.info(f'Nav2 -> {label} ({world_pose[0]:.2f}, {world_pose[1]:.2f})')
+        self.report(f'Nav2 -> {label} ({world_pose[0]:.2f}, {world_pose[1]:.2f})')
         if not self.nav.goToPose(goal):
             raise MissionAborted(f'Nav2 rejected the goal {label}')
         start = time.time()
@@ -176,7 +201,7 @@ class Mission:
         """Turn until the object is near the image centre; return its world (x, y)."""
         name = cfg['detector']
         turned, last_yaw = 0.0, self.pose()[2]
-        self.log.info(f'Searching for {name}')
+        self.report(f'Searching for {name} with the camera')
         while turned < max_turn:
             t = self.io.targets.get(name)
             if t is not None and t.z > 0.0 and abs(t.x) < 0.15:
@@ -190,7 +215,12 @@ class Mission:
             self.stop()
             raise MissionAborted(f'{name} not found')
         self.stop()
-        time.sleep(0.5)  # let the robot settle before measuring
+        return self.measure(cfg)
+
+    def measure(self, cfg, settle=0.5):
+        """Average 10 camera measurements of the object; return its world (x, y)."""
+        name = cfg['detector']
+        time.sleep(settle)  # let the robot settle before measuring
         estimates = []
         for _ in range(10):
             t = self.io.targets.get(name)
@@ -203,16 +233,49 @@ class Mission:
             raise MissionAborted(f'could not measure where {name} is')
         x = sum(e[0] for e in estimates) / len(estimates)
         y = sum(e[1] for e in estimates) / len(estimates)
-        self.log.info(f'{name} measured at ({x:.2f}, {y:.2f})')
+        self.state['measured'][name] = [round(x, 2), round(y, 2)]
+        self.report(f'{name} measured at ({x:.2f}, {y:.2f})')
         return (x, y)
 
-    def get_behind(self, obj, target, hold):
+    def aim(self, cfg, obj, tolerance=0.03, timeout=12.0):
+        """Turn on the spot until the object is dead centre in the camera, then measure it again.
+
+        Nav2 stops within 0.15 m and 0.25 rad of the goal, which is enough to
+        miss a 0.2 m object. Lining up with the camera removes that error.
+        Returns the object's freshly measured world (x, y).
+        """
+        name = cfg['detector']
+        self.report(f'Lining up with {name} using the camera')
+        self.face(obj)
+        centred, unseen_since = 0, None
+        deadline = time.time() + timeout
+        while time.time() < deadline and centred < 4:
+            t = self.io.targets.get(name)
+            if t is not None and t.z > 0.0:
+                unseen_since = None
+                centred = centred + 1 if abs(t.x) < tolerance else 0
+                self.io.drive(0.0, max(-0.25, min(0.25, -1.2 * t.x)))
+            else:
+                self.io.drive(0.0, 0.0)
+                unseen_since = unseen_since or time.time()
+                if time.time() - unseen_since > 2.0:
+                    self.log.warn(f'{name} not in view after Nav2: searching again')
+                    return self.search(cfg, max_turn=2.0 * math.pi)
+            time.sleep(0.05)
+        self.stop()
+        try:
+            return self.measure(cfg, settle=0.3)
+        except MissionAborted:
+            return obj
+
+    def get_behind(self, obj, target, hold, gap=None):
         """Nav2 to the push start pose, going around the object if needed.
 
         If Nav2 refuses the goal (for example it is too close to the object or a
         pillar), try once more from 0.25 m further back.
         """
-        start = behind_pose(obj, target, hold, self.plan['approach_gap'])
+        gap = self.plan['approach_gap'] if gap is None else gap
+        start = behind_pose(obj, target, hold, gap)
         robot = self.pose()
         if path_passes_near(robot[:2], start[:2], obj, 0.6):
             wx, wy = side_waypoint(robot[:2], obj, target)
@@ -221,7 +284,7 @@ class Mission:
             self.go_to(start, 'behind the object')
         except MissionAborted as err:
             self.log.warn(f'{err}: retrying from further back')
-            further = behind_pose(obj, target, hold, self.plan['approach_gap'] + 0.25)
+            further = behind_pose(obj, target, hold, gap + 0.25)
             self.go_to(further, 'further behind the object')
 
     def face(self, point):
@@ -233,18 +296,19 @@ class Mission:
             error = math.atan2(math.sin(wanted - yaw), math.cos(wanted - yaw))
             if abs(error) < 0.05:
                 break
-            self.io.drive(0.0, max(-0.4, min(0.4, 1.5 * error)))
+            limit = self.plan.get('turn_speed', 0.4)
+            self.io.drive(0.0, max(-limit, min(limit, 1.5 * error)))
             time.sleep(0.05)
         self.stop()
 
-    def grip(self, pose, wait=2.5):
+    def grip(self, pose, wait=None):
         """Move the gripper to a named pose and wait for it to get there."""
         self.stop()
-        self.log.info(f'Gripper -> {pose}')
+        self.report(f'Gripper -> {pose}', gripper=pose)
         for _ in range(3):
             self.io.grip(pose)
             time.sleep(0.05)
-        time.sleep(wait)
+        time.sleep(self.plan.get('gripper_wait', 2.5) if wait is None else wait)
 
     def carry(self, target, hold):
         """Turn on the spot to face target, then drive the caged object to it."""
@@ -253,7 +317,7 @@ class Mission:
         obj = (x + hold * math.cos(yaw), y + hold * math.sin(yaw))
         self.push(obj, target, hold)
 
-    def capture(self, cfg, hold_pose, close_after=0.0, close_time=2.5):
+    def capture(self, cfg, hold_pose, obj, close_after=0.0, close_time=None):
         """Drive onto the object and close the gripper WITHOUT stopping.
 
         A ball rolls on by itself as soon as the robot slows down, so the robot
@@ -263,15 +327,20 @@ class Mission:
         the fingers close in front of it. Only then does it stop.
         Steering keeps the object centred in the camera while it is visible.
         """
-        reach = self.plan['approach_gap'] + 0.05 + close_after
+        if close_time is None:
+            close_time = self.plan.get('close_time', 2.5)
         speed = self.plan['capture_speed']
         x0, y0, _ = self.pose()
+        # drive until the object sits in the V (its centre `hold` ahead), a little
+        # further to press it in, then on for close_after
+        hold = hold_distance(cfg['radius'])
+        reach = max(0.1, math.hypot(obj[0] - x0, obj[1] - y0) - hold) + 0.05 + close_after
         closing_since = None
         end = time.time() + 40.0
         while time.time() < end:
             x, y, _ = self.pose()
             if closing_since is None and math.hypot(x - x0, y - y0) >= reach:
-                self.log.info(f'Gripper -> {hold_pose} (still moving)')
+                self.report(f'Closing the gripper on the move ({hold_pose})', gripper=hold_pose)
                 closing_since = time.time()
             if closing_since is not None:
                 self.io.grip(hold_pose)
@@ -288,7 +357,7 @@ class Mission:
 
     def push(self, start, end, hold):
         """Push the captured object in a straight line from start to end."""
-        self.log.info(f'Pushing to ({end[0]:.2f}, {end[1]:.2f})')
+        self.report(f'Carrying it to ({end[0]:.2f}, {end[1]:.2f})')
         length = math.hypot(end[0] - start[0], end[1] - start[1])
         deadline = time.time() + 60.0
         while time.time() < deadline:
@@ -312,7 +381,7 @@ class Mission:
             x, y, _ = self.pose()
             if math.hypot(x - x0, y - y0) >= distance:
                 break
-            self.io.drive(-0.10, 0.0)
+            self.io.drive(-self.plan.get('backoff_speed', 0.10), 0.0)
             time.sleep(0.05)
         self.stop()
 
@@ -331,7 +400,7 @@ class Mission:
         else:
             raise MissionAborted('align_assist would not start (strip not visible?)')
         self.io.align_active = True
-        self.log.info('align_assist is pushing the object into the bay')
+        self.report('align_assist is pushing it into the bay')
         deadline = time.time() + 120.0
         while self.io.align_active and time.time() < deadline:
             time.sleep(0.2)
@@ -345,18 +414,22 @@ class Mission:
         hold = hold_distance(cfg['radius'])
         ready, hold_pose = poses_for(cfg['radius'])
         legs = [tuple(t) for t in cfg['legs']]
-        self.log.info(f'===== {name} =====')
+        self.state['objects'][name] = 'active'
+        self.report(f'===== {name} =====', current=name,
+                    route=[list(cfg['viewpoint'][:2])] + [list(t) for t in legs])
         self.grip('stow', wait=0.5)
 
         # 1-3: find it and get behind it, facing the first leg
         self.go_to(tuple(cfg['viewpoint']), 'viewpoint')
         obj = self.search(cfg)
-        self.get_behind(obj, legs[0], hold)
+        gap = float(cfg.get('approach_gap', self.plan['approach_gap']))
+        self.get_behind(obj, legs[0], hold, gap)
+        obj = self.aim(cfg, obj)
 
         # 4: grab. Open, then drive onto it and close the fingers on the move
         #    (close_after: push it a little first, so the fingers have room)
         self.grip(ready)
-        self.capture(cfg, hold_pose, float(cfg.get('close_after', 0.0)))
+        self.capture(cfg, hold_pose, obj, float(cfg.get('close_after', 0.0)))
 
         # 5: carry it along the legs
         for target in legs:
@@ -368,21 +441,26 @@ class Mission:
         self.grip('stow')
         self.final_push(cfg)
         self.back_off(0.8)
-        self.log.info(f'{name}: done')
+        self.report(f'{name}: done')
 
     def run(self):
         """Deliver every object in the plan's order."""
-        names = [self.io.only] if self.io.only else self.plan['order']
-        results = {}
+        only = self.io.only
+        names = [only] if only and only != 'all' else self.plan['order']
+        self.report('Mission started', objects={n: 'waiting' for n in names},
+                    started=time.time())
         for name in names:
             try:
                 self.deliver(name)
-                results[name] = 'done'
+                self.state['objects'][name] = 'done'
             except MissionAborted as err:
                 self.stop()
                 self.log.error(f'{name}: {err}')
-                results[name] = f'failed: {err}'
-        self.log.info('Mission finished: ' + ', '.join(f'{k} {v}' for k, v in results.items()))
+                self.state['objects'][name] = f'failed: {err}'
+            self.report(current='')
+        took = time.time() - self.state['started']
+        summary = ', '.join(f'{k} {v}' for k, v in self.state['objects'].items())
+        self.report(f'Mission finished in {took / 60:.1f} min: {summary}', finished=time.time())
 
 
 def load_plan(path):

@@ -15,7 +15,7 @@
       the side, finger folded      finger still folded           front of the sphere
       along the arm
 
-  Each arm and finger is a frame of two orange rails (not a solid wall), with
+  Each arm and finger is a frame of two magenta rails (not a solid wall), with
   grey hinge knuckles at the plough tip and at the finger joint, so it is clear
   where each part is attached. Why it is this long: to surround the 0.6 m sphere
   the fingers must reach about 0.8 m in front of the wheels, but the robot must
@@ -35,6 +35,11 @@
   Uses wheel_radius and pusher_* properties from the other files.
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Magenta, not orange: the camera's yellow range (bay strip) also matched
+       orange, so the arms showed up as "bay strip". Magenta (hue ~150 in OpenCV)
+       is outside every detector's colour range. -->
+  <material name="magenta"><color rgba="0.75 0.15 0.75 1.0"/></material>
 
   <xacro:property name="arm_length"    value="0.47"/>
   <xacro:property name="finger_length" value="0.46"/>
@@ -60,12 +65,12 @@
     <visual>
       <origin xyz="${length / 2.0} 0 ${lower_rail_z}" rpy="0 0 0"/>
       <geometry><box size="${length} ${gripper_thickness} ${lower_rail_top - lower_rail_bottom}"/></geometry>
-      <material name="orange"/>
+      <material name="magenta"/>
     </visual>
     <visual>
       <origin xyz="${length / 2.0} 0 ${upper_rail_z}" rpy="0 0 0"/>
       <geometry><box size="${length} ${gripper_thickness} ${upper_rail_top - upper_rail_bottom}"/></geometry>
-      <material name="orange"/>
+      <material name="magenta"/>
     </visual>
     <collision>
       <origin xyz="${length / 2.0} 0 ${lower_rail_z}" rpy="0 0 0"/>
@@ -125,7 +130,7 @@
       <visual>
         <origin xyz="${finger_length - knuckle_radius} 0 ${rail_mid_z}" rpy="0 0 0"/>
         <geometry><box size="${2 * knuckle_radius} ${gripper_thickness} ${rail_span}"/></geometry>
-        <material name="orange"/>
+        <material name="magenta"/>
       </visual>
       <xacro:inertial_box mass="${finger_mass}" x="${finger_length}" y="${gripper_thickness}" z="${rail_span}">
         <origin xyz="${finger_length / 2.0} 0 ${rail_mid_z}" rpy="0 0 0"/>

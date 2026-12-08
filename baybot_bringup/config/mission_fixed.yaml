@@ -16,6 +16,8 @@
 #   viewpoint      [x, y, yaw] where the robot goes to look for the object
 #   approach_gap   (optional) metres between plough and object before grabbing;
 #                  default is the approach_gap under Motion settings
+#   aim            (optional) true = after Nav2, turn until the object is dead
+#                  centre in the camera and measure it again (small objects)
 #   close_after    metres to push before closing the gripper, so the fingers
 #                  have room to swing round (large sphere only: a pillar is near)
 #   legs           where the OBJECT is carried, leg by leg, inside the closed
@@ -45,6 +47,7 @@ objects:
     target_height: 0.10
     viewpoint: [-1.0, -2.0, 2.75]
     approach_gap: 0.65     # stand further back so the camera can see it to line up
+    aim: true              # line up with the camera before grabbing
     close_after: 0.0
     legs: [[-0.2, -1.6], [0.0, -0.45]]
     push_extra: 0.15
@@ -55,21 +58,25 @@ objects:
     target_height: 0.20
     viewpoint: [-1.2, 2.0, 2.78]
     approach_gap: 0.65     # stand further back so the camera can see it to line up
+    aim: true              # line up with the camera before grabbing
     close_after: 0.0
     legs: [[-1.9, 0.5], [0.0, -0.45]]
     push_extra: -0.05
 
-# Motion settings (version 2: faster, after the first successful runs)
+# Motion settings. These are the values that delivered each object on its own.
+# Faster values (capture 0.10, carry 0.20, turning 0.6, gripper wait 1.5) were
+# tried and made the caged ball bounce and escape, so they were put back:
+# the brief marks consistency, not speed.
 approach_gap: 0.45        # m between the plough and the object before grabbing it
-capture_speed: 0.10       # m/s while driving onto the object and closing (was 0.08)
-close_time: 2.0           # s of driving while the fingers close (was 2.5)
-gripper_wait: 1.5         # s to wait for the gripper to reach a pose (was 2.5)
-search_turn_speed: 0.5    # rad/s while turning to look for an object (was 0.35)
-turn_speed: 0.6           # rad/s max when turning on the spot (was 0.4)
-backoff_speed: 0.15       # m/s when reversing (was 0.10)
+capture_speed: 0.08       # m/s while driving onto the object and closing
+close_time: 2.5           # s of driving while the fingers close
+gripper_wait: 2.5         # s to wait for the gripper to reach a pose
+search_turn_speed: 0.35   # rad/s while turning to look for an object
+turn_speed: 0.4           # rad/s max when turning on the spot
+backoff_speed: 0.10       # m/s when reversing
 backoff_distance: 0.5     # m to reverse (used by back_off)
 push:                     # driving along a leg with the object caged
-  speed: 0.20             # m/s (was 0.15)
+  speed: 0.15
   heading_gain: 1.5
   track_gain: 2.0
-  max_turn: 0.4           # rad/s (was 0.3)
+  max_turn: 0.3

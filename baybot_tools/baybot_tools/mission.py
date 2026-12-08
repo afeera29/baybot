@@ -331,10 +331,14 @@ class Mission:
             close_time = self.plan.get('close_time', 2.5)
         speed = self.plan['capture_speed']
         x0, y0, _ = self.pose()
-        # drive until the object sits in the V (its centre `hold` ahead), a little
-        # further to press it in, then on for close_after
-        hold = hold_distance(cfg['radius'])
-        reach = max(0.1, math.hypot(obj[0] - x0, obj[1] - y0) - hold) + 0.05 + close_after
+        if obj is not None:
+            # aimed: drive the measured distance until the object sits in the V
+            # (its centre `hold` ahead), a little further, then on for close_after
+            hold = hold_distance(cfg['radius'])
+            reach = max(0.1, math.hypot(obj[0] - x0, obj[1] - y0) - hold) + 0.05 + close_after
+        else:
+            # not aimed: the robot stopped approach_gap behind the object
+            reach = self.plan['approach_gap'] + 0.05 + close_after
         closing_since = None
         end = time.time() + 40.0
         while time.time() < end:
@@ -424,12 +428,14 @@ class Mission:
         obj = self.search(cfg)
         gap = float(cfg.get('approach_gap', self.plan['approach_gap']))
         self.get_behind(obj, legs[0], hold, gap)
-        obj = self.aim(cfg, obj)
+        aimed = bool(cfg.get('aim', False))
+        if aimed:
+            obj = self.aim(cfg, obj)
 
         # 4: grab. Open, then drive onto it and close the fingers on the move
         #    (close_after: push it a little first, so the fingers have room)
         self.grip(ready)
-        self.capture(cfg, hold_pose, obj, float(cfg.get('close_after', 0.0)))
+        self.capture(cfg, hold_pose, obj if aimed else None, float(cfg.get('close_after', 0.0)))
 
         # 5: carry it along the legs
         for target in legs:
@@ -437,8 +443,11 @@ class Mission:
 
         # 6-8: face the bay, let go, and push it in with align_assist
         self.face(BAY_OPENING)
-        self.grip(ready)
-        self.grip('stow')
+        # Release slowly and in two stages: the fingers must be fully open
+        # before the arms swing back, or a finger sweeps across the object
+        # and knocks it sideways
+        self.grip(ready, wait=2.5)
+        self.grip('stow', wait=2.0)
         self.final_push(cfg)
         self.back_off(0.8)
         self.report(f'{name}: done')

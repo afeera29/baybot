@@ -7,7 +7,8 @@ For each object in the plan (large sphere first) the robot:
   3. GET BEHIND       Nav2 drives to a point behind the object, facing the first
                       leg (via a side point if the path would cross the object;
                       retries once from further back if Nav2 refuses the goal)
-  4. GRAB             opens the gripper, drives onto the object, closes the gripper:
+  4. GRAB             opens the gripper, drives onto the object and closes the
+                      gripper WITHOUT stopping (a ball rolls away if the robot slows):
                       the object is caged and cannot roll away
   5. CARRY            for each leg: turns on the spot to face the leg's end, then
                       drives along the line; the caged object goes with the robot
@@ -252,19 +253,37 @@ class Mission:
         obj = (x + hold * math.cos(yaw), y + hold * math.sin(yaw))
         self.push(obj, target, hold)
 
-    def capture(self, cfg):
-        """Drive forward onto the object, steering to keep it centred while visible."""
-        gap = self.plan['approach_gap'] + 0.05
+    def capture(self, cfg, hold_pose, close_after=0.0, close_time=2.5):
+        """Drive onto the object and close the gripper WITHOUT stopping.
+
+        A ball rolls on by itself as soon as the robot slows down, so the robot
+        keeps one steady, slow speed the whole time: it drives onto the object,
+        pushes it on for `close_after` metres (room for the fingers to swing round),
+        then sends the hold pose and keeps driving for `close_time` seconds while
+        the fingers close in front of it. Only then does it stop.
+        Steering keeps the object centred in the camera while it is visible.
+        """
+        reach = self.plan['approach_gap'] + 0.05 + close_after
+        speed = self.plan['capture_speed']
         x0, y0, _ = self.pose()
-        end = time.time() + 20.0
+        closing_since = None
+        end = time.time() + 40.0
         while time.time() < end:
             x, y, _ = self.pose()
-            if math.hypot(x - x0, y - y0) >= gap:
-                break
+            if closing_since is None and math.hypot(x - x0, y - y0) >= reach:
+                self.log.info(f'Gripper -> {hold_pose} (still moving)')
+                closing_since = time.time()
+            if closing_since is not None:
+                self.io.grip(hold_pose)
+                if time.time() - closing_since >= close_time:
+                    break
             t = self.io.targets.get(cfg['detector'])
-            steer = -1.0 * t.x if (t is not None and t.z > 0.0) else 0.0
-            self.io.drive(self.plan['capture_speed'], max(-0.3, min(0.3, steer)))
+            steer = -0.8 * t.x if (t is not None and t.z > 0.0) else 0.0
+            self.io.drive(speed, max(-0.2, min(0.2, steer)))
             time.sleep(0.05)
+        else:
+            self.stop()
+            raise MissionAborted('capture took too long')
         self.stop()
 
     def push(self, start, end, hold):
@@ -334,17 +353,10 @@ class Mission:
         obj = self.search(cfg)
         self.get_behind(obj, legs[0], hold)
 
-        # 4: grab. Some objects are pushed a little before the fingers close,
-        # so the fingers have room to swing round (close_after in the plan)
+        # 4: grab. Open, then drive onto it and close the fingers on the move
+        #    (close_after: push it a little first, so the fingers have room)
         self.grip(ready)
-        self.capture(cfg)
-        close_after = float(cfg.get('close_after', 0.0))
-        if close_after > 0.0:
-            dx, dy = legs[0][0] - obj[0], legs[0][1] - obj[1]
-            length = math.hypot(dx, dy)
-            step = (obj[0] + dx / length * close_after, obj[1] + dy / length * close_after)
-            self.push(obj, step, hold)
-        self.grip(hold_pose)
+        self.capture(cfg, hold_pose, float(cfg.get('close_after', 0.0)))
 
         # 5: carry it along the legs
         for target in legs:

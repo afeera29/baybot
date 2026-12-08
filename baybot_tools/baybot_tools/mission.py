@@ -6,10 +6,14 @@ For each object in the plan (large sphere first) the robot:
                       where it is from the camera image (no ground truth)
   3. for each leg of the planned route:
        GET BEHIND     Nav2 drives to a point behind the object, facing the leg
-                      target (via a side point if the path would cross the object)
+                      target (via a side point if the path would cross the object;
+                      retries once from further back if Nav2 refuses the goal)
        CAPTURE        drives slowly forward onto the object, steering with the camera
-       PUSH           pushes it in a straight line to the leg target (AMCL pose)
+       PUSH           pushes it in a straight line to the leg target (AMCL pose),
+                      slowing down near the end so the object is not flung onward
        BACK OFF       reverses a little
+       RELOCATE       turns to where the object should be and measures it again
+                      with the camera (a rolling object rarely stops exactly there)
   4. FINAL            gets behind it facing the bay, captures it, then hands over
                       to align_assist (camera-guided push through the opening)
 
@@ -158,12 +162,12 @@ class Mission:
         if self.nav.getResult() != TaskResult.SUCCEEDED:
             raise MissionAborted(f'Nav2 failed to reach {label}')
 
-    def search(self, cfg):
+    def search(self, cfg, max_turn=4.0 * math.pi):
         """Turn until the object is near the image centre; return its world (x, y)."""
         name = cfg['detector']
         turned, last_yaw = 0.0, self.pose()[2]
         self.log.info(f'Searching for {name}')
-        while turned < 4.0 * math.pi:
+        while turned < max_turn:
             t = self.io.targets.get(name)
             if t is not None and t.z > 0.0 and abs(t.x) < 0.15:
                 break
@@ -193,13 +197,53 @@ class Mission:
         return (x, y)
 
     def get_behind(self, obj, target, hold):
-        """Nav2 to the push start pose, going around the object if needed."""
+        """Nav2 to the push start pose, going around the object if needed.
+
+        If Nav2 refuses the goal (for example it is too close to the object or a
+        pillar), try once more from 0.25 m further back.
+        """
         start = behind_pose(obj, target, hold, self.plan['approach_gap'])
         robot = self.pose()
         if path_passes_near(robot[:2], start[:2], obj, 0.6):
             wx, wy = side_waypoint(robot[:2], obj, target)
             self.go_to((wx, wy, start[2]), 'side point')
-        self.go_to(start, 'behind the object')
+        try:
+            self.go_to(start, 'behind the object')
+        except MissionAborted as err:
+            self.log.warn(f'{err}: retrying from further back')
+            further = behind_pose(obj, target, hold, self.plan['approach_gap'] + 0.25)
+            self.go_to(further, 'further behind the object')
+
+    def face(self, point):
+        """Turn on the spot until the robot faces a world point."""
+        deadline = time.time() + 15.0
+        while time.time() < deadline:
+            x, y, yaw = self.pose()
+            wanted = math.atan2(point[1] - y, point[0] - x)
+            error = math.atan2(math.sin(wanted - yaw), math.cos(wanted - yaw))
+            if abs(error) < 0.05:
+                break
+            self.io.drive(0.0, max(-0.4, min(0.4, 1.5 * error)))
+            time.sleep(0.05)
+        self.stop()
+
+    def relocate(self, cfg, expected):
+        """Find the object again near where it should be; return its measured position.
+
+        A pushed object keeps rolling a little after the robot stops, so its real
+        position is measured with the camera instead of assumed. If it cannot be
+        seen, the expected position is used.
+        """
+        self.face(expected)
+        time.sleep(0.5)
+        try:
+            found = self.search(cfg, max_turn=2.0 * math.pi)
+        except MissionAborted:
+            self.log.warn(f'{cfg["detector"]} not seen again: assuming it is at the target')
+            return expected
+        moved = math.hypot(found[0] - expected[0], found[1] - expected[1])
+        self.log.info(f'Object is {moved:.2f} m from where the push should have left it')
+        return found
 
     def capture(self, cfg):
         """Drive forward onto the object, steering to keep it centred while visible."""
@@ -219,11 +263,14 @@ class Mission:
     def push(self, start, end, hold):
         """Push the captured object in a straight line from start to end."""
         self.log.info(f'Pushing to ({end[0]:.2f}, {end[1]:.2f})')
+        length = math.hypot(end[0] - start[0], end[1] - start[1])
         deadline = time.time() + 60.0
         while time.time() < deadline:
-            lin, ang, done, _ = push_command(self.pose(), start, end, hold, self.plan['push'])
+            lin, ang, done, progress = push_command(self.pose(), start, end, hold, self.plan['push'])
             if done:
                 break
+            # Slow down over the last 0.4 m, so the object is not flung onward
+            lin *= max(0.35, min(1.0, (length - progress) / 0.4))
             self.io.drive(lin, ang)
             time.sleep(0.05)
         else:
@@ -279,8 +326,20 @@ class Mission:
             self.capture(cfg)
             self.push(obj, target, hold)
             self.back_off(self.plan['backoff_distance'])
-            obj = target
-        # Final: behind the staging point, facing north (straight at the bay)
+            obj = self.relocate(cfg, target)
+        # If it rolled away from the staging point, push it back (at most twice)
+        staging = targets[-1]
+        for _ in range(2):
+            off = math.hypot(obj[0] - staging[0], obj[1] - staging[1])
+            if off < 0.2:
+                break
+            self.log.info(f'{off:.2f} m from the staging point: pushing it back')
+            self.get_behind(obj, staging, hold)
+            self.capture(cfg)
+            self.push(obj, staging, hold)
+            self.back_off(self.plan['backoff_distance'])
+            obj = self.relocate(cfg, staging)
+        # Final: behind the object, facing north (straight at the bay)
         self.get_behind(obj, (obj[0], obj[1] + 1.0), hold)
         self.capture(cfg)
         self.final_push(cfg)

@@ -1,0 +1,82 @@
+# mission_fixed.yaml - the plan the autonomous mission follows (fixed layout).
+#
+# All positions are in WORLD coordinates (metres, origin at the arena centre,
+# x east, y north). The mission converts them to the SLAM map frame itself.
+#
+# What is fixed knowledge and what is measured:
+#   - viewpoints and legs are planned routes around the known pillars and bay
+#     walls (they never change between runs)
+#   - where each OBJECT actually is, is measured by the camera at run time
+#
+# For each object:
+#   detector       colour_detector node name (topics /<detector>/target)
+#   radius         object radius (m): sets where it sits in the V and which
+#                  gripper poses are used (gripper.py)
+#   target_height  height of the blob's centre above the floor (m)
+#   viewpoint      [x, y, yaw] where the robot goes to look for the object
+#   approach_gap   (optional) metres between plough and object before grabbing;
+#                  default is the approach_gap under Motion settings
+#   aim            (optional) true = after Nav2, turn until the object is dead
+#                  centre in the camera and measure it again (small objects)
+#   close_after    metres to push before closing the gripper, so the fingers
+#                  have room to swing round (large sphere only: a pillar is near)
+#   legs           where the OBJECT is carried, leg by leg, inside the closed
+#                  gripper; the robot turns on the spot between legs
+#   push_extra     align_assist push_extra for this object (how deep into the bay)
+#
+# Every step (deploying, closing, turning with the object, carrying, releasing)
+# was checked against the pillar, wall and bay positions in the world file:
+# the tightest clearance is 0.13 m. Order: large sphere first, so it ends at the
+# back of the bay and the small objects stop in front of it.
+
+order: [large_sphere, small_sphere, cylinder]
+
+objects:
+  large_sphere:
+    detector: large_sphere
+    radius: 0.30
+    target_height: 0.30
+    viewpoint: [0.3, -1.0, 0.48]
+    close_after: 0.7
+    legs: [[-0.445, -0.30]]
+    push_extra: 0.35
+
+  small_sphere:
+    detector: small_sphere
+    radius: 0.10
+    target_height: 0.10
+    viewpoint: [-1.0, -2.0, 2.75]
+    approach_gap: 0.65     # stand further back so the camera can see it to line up
+    aim: true              # line up with the camera before grabbing
+    close_after: 0.0
+    legs: [[-0.2, -1.6], [0.0, -0.45]]
+    push_extra: 0.15
+
+  cylinder:
+    detector: cylinder
+    radius: 0.10
+    target_height: 0.20
+    viewpoint: [-1.2, 2.0, 2.78]
+    approach_gap: 0.65     # stand further back so the camera can see it to line up
+    aim: true              # line up with the camera before grabbing
+    close_after: 0.0
+    legs: [[-1.9, 0.5], [0.0, -0.45]]
+    push_extra: -0.05
+
+# Motion settings. These are the values that delivered each object on its own.
+# Faster values (capture 0.10, carry 0.20, turning 0.6, gripper wait 1.5) were
+# tried and made the caged ball bounce and escape, so they were put back:
+# the brief marks consistency, not speed.
+approach_gap: 0.45        # m between the plough and the object before grabbing it
+capture_speed: 0.08       # m/s while driving onto the object and closing
+close_time: 2.5           # s of driving while the fingers close
+gripper_wait: 2.5         # s to wait for the gripper to reach a pose
+search_turn_speed: 0.35   # rad/s while turning to look for an object
+turn_speed: 0.4           # rad/s max when turning on the spot
+backoff_speed: 0.10       # m/s when reversing
+backoff_distance: 0.5     # m to reverse (used by back_off)
+push:                     # driving along a leg with the object caged
+  speed: 0.15
+  heading_gain: 1.5
+  track_gain: 2.0
+  max_turn: 0.3

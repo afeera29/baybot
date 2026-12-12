@@ -50,7 +50,8 @@ from rcl_interfaces.srv import SetParameters
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from nav_msgs.msg import OccupancyGrid
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, Float64MultiArray, String
 from std_srvs.srv import SetBool
 from tf2_ros import Buffer, TransformException, TransformListener
@@ -95,6 +96,11 @@ class MissionIO(Node):
         # starts later still gets the latest state.
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.status_pub = self.create_publisher(String, '/mission/status', latched)
+        # The SLAM map from map_server (latched): the general mode plans carry routes on it
+        self.map_msg = None
+        map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        self.create_subscription(OccupancyGrid, '/map', self.on_map, map_qos)
 
         self.targets = {}  # detector name -> latest Point
         for name in detectors:
@@ -105,6 +111,10 @@ class MissionIO(Node):
         self.align_params = self.create_client(SetParameters, '/align_assist/set_parameters')
         self.align_active = False
         self.create_subscription(Bool, '/align_assist/active', self.on_align_active, 10)
+
+    def on_map(self, msg):
+        """Keep the SLAM map."""
+        self.map_msg = msg
 
     def on_align_active(self, msg):
         """align_assist reports whether it is currently driving."""
@@ -488,7 +498,7 @@ def main(args=None):
     plan_path = probe.declare_parameter('plan_file', '').value
     probe.destroy_node()
     plan = load_plan(plan_path)
-    detectors = [plan['objects'][n]['detector'] for n in plan['order']]
+    detectors = list({plan['objects'][n]['detector'] for n in plan['order']} | {'bay_strip'})
 
     io = MissionIO(detectors)
     executor = MultiThreadedExecutor()
@@ -500,7 +510,11 @@ def main(args=None):
     io.get_logger().info('Waiting for Nav2 to be active...')
     nav.waitUntilNav2Active(localizer='amcl')
 
-    mission = Mission(io, nav, plan)
+    if plan.get('mode') == 'general':
+        from baybot_tools.general_mission import GeneralMission
+        mission = GeneralMission(io, nav, plan)
+    else:
+        mission = Mission(io, nav, plan)
     try:
         mission.run()
     except KeyboardInterrupt:

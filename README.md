@@ -4,7 +4,7 @@ BayBot is a differential-drive robot that finds a **large sphere**, a **small sp
  
 It uses only its own sensors (LiDAR and camera). It never reads object positions from Gazebo, and it moves objects only by **contact** (pushing and caging, never attaching).
  
-**Demo video:** 
+**Demo video:** https://youtu.be/VLT-pBAf2NM 
 | | |
 |---|---|
 | Platform | ROS 2 Jazzy, Gazebo Harmonic, Ubuntu 24.04 |

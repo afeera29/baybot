@@ -107,7 +107,7 @@ ros2 run baybot_tools teleop
 Keys:
 - `w a s d` drive; `space` stops; `1 2 3` choose the speed mode.
 - `o` / `p` open the gripper wide / narrow; `c` closes it; `r` releases; `t` stows.
-- `g` starts assisted alignment with the bay strip.
+- `g` starts assisted alignment with the bay strip (first run `ros2 launch baybot_bringup perception.launch.py` in another terminal).
  
 **Tests:**
 ```bash
